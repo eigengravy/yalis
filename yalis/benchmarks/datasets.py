@@ -66,11 +66,11 @@ class ShareGPTDataset:
         filtered = [
             conv
             for conv in data
-            if any(turn.get("role") == "user" for turn in conv.get("conversations", []))
+            if any(turn.get("from") == "human" for turn in conv.get("conversations", []))
         ]
         if not filtered:
             logger.warning(
-                f"No valid conversations with user turns found in {self.path}"
+                f"No valid conversations with human turns found in {self.path}"
             )
         return filtered
 
@@ -85,17 +85,17 @@ class ShareGPTDataset:
             return []
         requests = []
         for i, conv in enumerate(samples):
-            user_turns = [
+            human_turns = [
                 turn
                 for turn in conv.get("conversations", [])
-                if turn.get("role") == "user"
+                if turn.get("from") == "human"
             ]
-            if not user_turns:
-                logger.warning(f"Conversation {i} has no user turns. Skipping.")
+            if not human_turns:
+                logger.warning(f"Conversation {i} has no human turns. Skipping.")
                 continue
-            prompt = user_turns[0].get("value", "")
+            prompt = human_turns[0].get("value", "")
             if not prompt:
-                logger.warning(f"Conversation {i} user turn has empty value. Skipping.")
+                logger.warning(f"Conversation {i} human turn has empty value. Skipping.")
                 continue
             requests.append(
                 SampleRequest(
