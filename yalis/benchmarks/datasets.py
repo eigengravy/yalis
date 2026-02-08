@@ -8,8 +8,12 @@ Supports random, sharegpt, and extensible to other datasets.
 import json
 import random
 import numpy as np
+import logging
 from dataclasses import dataclass
 from typing import List, Optional
+
+logger = logging.getLogger("yalis.benchmarks.datasets")
+logging.basicConfig(level=logging.INFO)
 
 
 @dataclass
@@ -53,24 +57,46 @@ class ShareGPTDataset:
         self.data = self._load_data()
 
     def _load_data(self):
-        with open(self.path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return [
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            logger.error(f"Failed to load ShareGPT dataset from {self.path}: {e}")
+            raise
+        filtered = [
             conv
             for conv in data
             if any(turn.get("role") == "user" for turn in conv.get("conversations", []))
         ]
+        if not filtered:
+            logger.warning(
+                f"No valid conversations with user turns found in {self.path}"
+            )
+        return filtered
 
     def sample(self, num_requests: int) -> List[SampleRequest]:
-        samples = self.rng.sample(self.data, k=min(num_requests, len(self.data)))
+        if not self.data:
+            logger.error(f"No data loaded for ShareGPT dataset from {self.path}")
+            return []
+        try:
+            samples = self.rng.sample(self.data, k=min(num_requests, len(self.data)))
+        except Exception as e:
+            logger.error(f"Failed to sample from ShareGPT dataset: {e}")
+            return []
         requests = []
         for i, conv in enumerate(samples):
             user_turns = [
-                turn for turn in conv["conversations"] if turn.get("role") == "user"
+                turn
+                for turn in conv.get("conversations", [])
+                if turn.get("role") == "user"
             ]
             if not user_turns:
+                logger.warning(f"Conversation {i} has no user turns. Skipping.")
                 continue
-            prompt = user_turns[0]["value"]
+            prompt = user_turns[0].get("value", "")
+            if not prompt:
+                logger.warning(f"Conversation {i} user turn has empty value. Skipping.")
+                continue
             requests.append(
                 SampleRequest(
                     prompt=prompt,
@@ -78,6 +104,10 @@ class ShareGPTDataset:
                     expected_output_len=128,
                     request_id=f"sharegpt-{i}",
                 )
+            )
+        if not requests:
+            logger.error(
+                f"No valid requests generated from ShareGPT dataset {self.path}"
             )
         return requests
 
